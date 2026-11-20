@@ -1,0 +1,23 @@
+# Proposed for Frozen-In-Flames/the-ledger at .github/workflows/ci.yml
+# Test command grounded in the repo layout: tests/ is a unittest package
+# (tests/__init__.py present) and the README states tests run with no
+# network access. The audit independently ran: python3 -m unittest discover
+# Standard library only, so no pip install step is needed.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests
+        run: python -m unittest discover
