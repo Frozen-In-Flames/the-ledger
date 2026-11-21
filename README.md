@@ -71,6 +71,18 @@ Data lives in `data/` (JSON). `--data-dir` overrides the location.
 Every figure carries its source and date. Estimates are never presented
 as exacts.
 
+## Related work
+
+The name-token matching used for USAspending recipients is the same
+method used by
+[sp500-corporate-stack](https://github.com/Frozen-In-Flames/sp500-corporate-stack),
+which maps business capabilities onto S&P 500 vendors, and by
+[mergers-and-acquisitions-for-peace](https://github.com/Frozen-In-Flames/mergers-and-acquisitions-for-peace),
+which screens defense acquisition pairs from patent portfolios and
+USAspending awards. When a Nation Kit core needs a vendor or
+procurement view, the S&P 500 stack is the map of record for that
+family.
+
 ## Honest limits
 
 - The tax schedule is the nation's default (0%/10%/20%/30% at
