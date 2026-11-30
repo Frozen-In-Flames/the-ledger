@@ -14,6 +14,9 @@ Subcommands:
   spending recipient --name NAME
   mint record --supply N --price-index N [--date D] [--source S]
   mint stability
+  ruleaudit packs
+  ruleaudit check --pack PACK --figures FILE
+  ruleaudit divergence --pack-a PACK --pack-b PACK
 
 Global: --data-dir DIR (default: data/)
 """
@@ -28,6 +31,7 @@ from ledger import Treasury
 from tax import TaxCollector, SCHEDULE_LABEL
 from spending import SpendingPublisher
 from mint import Mint
+from rule_auditor import RuleAuditor, load_pack, divergence
 
 
 def _usd(v, suffix=" NCU"):
@@ -96,6 +100,19 @@ def main(argv=None):
     p.add_argument("--date")
     p.add_argument("--source", default="")
     mnsub.add_parser("stability")
+
+    # ruleaudit ---------------------------------------------------------
+    ra = sub.add_parser("ruleaudit")
+    rasub = ra.add_subparsers(dest="cmd", required=True)
+    rasub.add_parser("packs")
+    p = rasub.add_parser("check")
+    p.add_argument("--pack", required=True,
+                   help="pack name in data/rule_packs/ or a JSON path")
+    p.add_argument("--figures", required=True,
+                   help="figures file: JSON or figure,value CSV")
+    p = rasub.add_parser("divergence")
+    p.add_argument("--pack-a", required=True)
+    p.add_argument("--pack-b", required=True)
 
     args = ap.parse_args(argv)
     dd = args.data_dir
@@ -208,6 +225,86 @@ def main(argv=None):
                 print("annualized money-supply growth: %s"
                       % _pct(s["annualized_money_supply_growth"]))
             print("note: %s" % s["label"][:100])
+
+    elif args.group == "ruleaudit":
+        packs_dir = os.path.join(dd, "rule_packs")
+
+        def pack_path(name):
+            if os.path.exists(name):
+                return name
+            candidate = os.path.join(packs_dir, name + ".json")
+            return candidate if os.path.exists(candidate) else None
+
+        if args.cmd == "packs":
+            if not os.path.isdir(packs_dir):
+                print("no rule packs found in %s" % packs_dir)
+                return 0
+            for fn in sorted(os.listdir(packs_dir)):
+                if not fn.endswith(".json"):
+                    continue
+                try:
+                    pack = load_pack(os.path.join(packs_dir, fn))
+                except ValueError as e:
+                    print("%s: INVALID: %s" % (fn, e))
+                    continue
+                print("%s | %s | %s | %d rule%s"
+                      % (pack["pack_id"], pack["jurisdiction"],
+                         pack.get("agency", ""), len(pack["rules"]),
+                         "" if len(pack["rules"]) == 1 else "s"))
+        elif args.cmd == "check":
+            path = pack_path(args.pack)
+            if path is None:
+                print("rule pack not found: %s" % args.pack)
+                return 1
+            try:
+                auditor = RuleAuditor.from_file(path)
+                findings, label = auditor.check_file(args.figures)
+            except (ValueError, FileNotFoundError) as e:
+                print("error: %s" % e)
+                return 1
+            print("pack: %s (%s) | figures: %s"
+                  % (auditor.pack["pack_id"],
+                     auditor.pack["jurisdiction"], label))
+            counts = {"pass": 0, "flag": 0, "not-evaluable": 0}
+            for f in findings:
+                counts[f["status"]] += 1
+                print("%s %s %s: %s"
+                      % (f["status"].upper(), f["rule_id"], f["check"],
+                         f["detail"]))
+                print("  figure %s = %s | citation: %s (effective %s)"
+                      % (f["figure"], f["figure_value"], f["citation"],
+                         f["effective_date"]))
+            print("findings: %d pass, %d flag, %d not-evaluable"
+                  % (counts["pass"], counts["flag"],
+                     counts["not-evaluable"]))
+        elif args.cmd == "divergence":
+            pa, pb = pack_path(args.pack_a), pack_path(args.pack_b)
+            if pa is None or pb is None:
+                print("rule pack not found: %s"
+                      % (args.pack_a if pa is None else args.pack_b))
+                return 1
+            try:
+                pack_a, pack_b = load_pack(pa), load_pack(pb)
+            except ValueError as e:
+                print("error: %s" % e)
+                return 1
+            entries = divergence(pack_a, pack_b)
+            if not entries:
+                print("no divergences: %s and %s state no shared check "
+                      "with different terms"
+                      % (pack_a["pack_id"], pack_b["pack_id"]))
+            for e in entries:
+                print("DIVERGENCE %s" % e["check"])
+                for side in ("a", "b"):
+                    s = e[side]
+                    c = s["comparison"]
+                    terms = ("%s %s %s" % (c.get("operator", ""),
+                                           c.get("value", ""),
+                                           c.get("terms", ""))).strip() \
+                        if c["type"] != "presence" else "presence"
+                    print("  %s (%s) %s: %s | %s"
+                          % (s["pack_id"], s["jurisdiction"],
+                             s["rule_id"], terms, s["citation"]))
     return 0
 
 
